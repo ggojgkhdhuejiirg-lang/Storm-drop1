@@ -1,0 +1,86 @@
+name: APK
+on: [workflow_dispatch, push]
+permissions:
+  contents: write
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'apk')
+    runs-on: ubuntu-latest
+    env:
+      KS_PASS: ${{ secrets.KS_PASS }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: key
+        run: |
+          if [ -f ks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -in ks.enc -out /tmp/ks -pass env:KS_PASS
+          else
+            keytool -genkeypair -keystore /tmp/ks -alias app -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname CN=FGGO
+            openssl enc -aes-256-cbc -pbkdf2 -in /tmp/ks -out ks.enc -pass env:KS_PASS
+            git config user.name bot
+            git config user.email bot@users.noreply.github.com
+            git add ks.enc && git commit -m key && git push
+          fi
+      - name: project
+        run: |
+          mkdir -p app-src/app/src/main/java/ir/fggo/stormdrop app-src/app/src/main/res/drawable
+          cd app-src
+          cat > settings.gradle <<'E'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          E
+          cat > app/build.gradle <<'E'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'ir.fggo.stormdrop'
+            compileSdk 35
+            defaultConfig { applicationId 'ir.fggo.stormdrop'; minSdk 24; targetSdk 35; versionCode 1; versionName '1.0' }
+            signingConfigs { r { storeFile file('/tmp/ks'); storePassword System.getenv('KS_PASS'); keyAlias 'app'; keyPassword System.getenv('KS_PASS') } }
+            buildTypes { release { signingConfig signingConfigs.r } }
+          }
+          E
+          cat > app/src/main/res/drawable/ic.xml <<'E'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#3b1670" android:pathData="M0,0h108v108h-108z"/>
+            <path android:fillColor="#ffc83d" android:pathData="M62,14L30,60h20l-6,34l34,-48h-22z"/>
+          </vector>
+          E
+          cat > app/src/main/AndroidManifest.xml <<'E'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="ir.mservices.market.BILLING"/>
+            <application android:label="Storm Drop" android:icon="@drawable/ic">
+              <activity android:name=".Main" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          E
+          cat > app/src/main/java/ir/fggo/stormdrop/Main.java <<'E'
+          package ir.fggo.stormdrop;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.*;
+          public class Main extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.getSettings().setMediaPlaybackRequiresUserGesture(false);
+              w.setWebViewClient(new WebViewClient());
+              w.setWebChromeClient(new WebChromeClient());
+              setContentView(w);
+              w.loadUrl("https://ggojgkhdhuejiirg-lang.github.io/Storm-drop1/storm-v7.html");
+            }
+          }
+          E
+          gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../stormdrop.apk
+      - run: gh release create v${{ github.run_number }} stormdrop.apk --title "APK ${{ github.run_number }}"
