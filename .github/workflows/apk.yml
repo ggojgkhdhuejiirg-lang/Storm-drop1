@@ -1,10 +1,12 @@
 name: APK
-on: [workflow_dispatch, push]
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/apk.yml']
 permissions:
   contents: write
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'apk')
     runs-on: ubuntu-latest
     env:
       KS_PASS: ${{ secrets.KS_PASS }}
@@ -26,9 +28,10 @@ jobs:
             git config user.email bot@users.noreply.github.com
             git add ks.enc && git commit -m key && git push
           fi
-      - name: project
+      - name: build
         run: |
-          mkdir -p app-src/app/src/main/java/ir/fggo/stormdrop app-src/app/src/main/res/drawable
+          mkdir -p app-src/app/src/main/java/ir/fggo/stormdrop app-src/app/src/main/res/drawable app-src/app/src/main/assets
+          cp storm-v7.html app-src/app/src/main/assets/game.html
           cd app-src
           cat > settings.gradle <<'E'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -40,7 +43,7 @@ jobs:
           android {
             namespace 'ir.fggo.stormdrop'
             compileSdk 35
-            defaultConfig { applicationId 'ir.fggo.stormdrop'; minSdk 24; targetSdk 35; versionCode 1; versionName '1.0' }
+            defaultConfig { applicationId 'ir.fggo.stormdrop'; minSdk 24; targetSdk 35; versionCode ${{ github.run_number }}; versionName '1.${{ github.run_number }}' }
             signingConfigs { r { storeFile file('/tmp/ks'); storePassword System.getenv('KS_PASS'); keyAlias 'app'; keyPassword System.getenv('KS_PASS') } }
             buildTypes { release { signingConfig signingConfigs.r } }
           }
@@ -55,7 +58,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
             <uses-permission android:name="ir.mservices.market.BILLING"/>
-            <application android:label="Storm Drop" android:icon="@drawable/ic">
+            <application android:label="Storm Drop" android:icon="@drawable/ic" android:largeHeap="true">
               <activity android:name=".Main" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>
@@ -67,6 +70,7 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.webkit.*;
+          import java.io.*;
           public class Main extends Activity {
             protected void onCreate(Bundle b) {
               super.onCreate(b);
@@ -77,7 +81,12 @@ jobs:
               w.setWebViewClient(new WebViewClient());
               w.setWebChromeClient(new WebChromeClient());
               setContentView(w);
-              w.loadUrl("https://ggojgkhdhuejiirg-lang.github.io/Storm-drop1/storm-v7.html");
+              try (InputStream in = getAssets().open("game.html")) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                w.loadDataWithBaseURL("https://ggojgkhdhuejiirg-lang.github.io/Storm-drop1/", out.toString("UTF-8"), "text/html", "UTF-8", null);
+              } catch (IOException e) { throw new RuntimeException(e); }
             }
           }
           E
