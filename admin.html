@@ -1,0 +1,29 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مدیریت فروش Storm Drop</title>
+<style>body{font-family:sans-serif;background:#12081f;color:#fff;max-width:420px;margin:auto;padding:16px}input,button{width:100%;box-sizing:border-box;margin:6px 0;padding:12px;border-radius:10px;border:1px solid #6b4bb5;background:#21123f;color:#fff;font-size:16px}button{background:#ffc83d;color:#20103a;font-weight:700}label input{width:auto}</style>
+<h2>مدیریت فروش</h2>
+<input id="key" placeholder="Firebase Web API Key" dir="ltr">
+<input id="mail" type="email" placeholder="ایمیل مدیر" dir="ltr">
+<input id="pass" type="password" placeholder="رمز مدیر" dir="ltr">
+<hr><input id="pid" placeholder="آیدی بازیکن" dir="ltr">
+<input id="coins" type="number" min="0" placeholder="تعداد سکه">
+<label><input id="ak" type="checkbox"> AK انرژی</label>
+<button id="go">واریز به حساب</button><p id="msg"></p>
+<script>
+window.onerror=e=>{document.getElementById('msg').textContent='خطا: '+e;};
+const DB='https://storm-drop-8d830-default-rtdb.firebaseio.com',$=i=>document.getElementById(i);
+try{$('key').value=localStorage.k||'';$('mail').value=localStorage.m||'';}catch(e){}
+$('go').onclick=async()=>{const id=$('pid').value.replace(/[^A-Za-z0-9]/g,'').toUpperCase(),c=Math.max(0,parseInt($('coins').value)||0),ak=$('ak').checked,m=$('msg');
+ if(!id||(!c&&!ak)){m.textContent='آیدی و مقدار را وارد کن.';return;}
+ const sig=id+'|'+c+'|'+ak;if($('go').dataset.sig!==sig){$('go').dataset.sig=sig;m.textContent='واریز '+c+' سکه'+(ak?' و AK':'')+' به '+id+'؟ برای تأیید دوباره دکمه را بزن.';return;}
+ $('go').dataset.sig='';
+ $('go').disabled=true;m.textContent='در حال ارسال…';
+ try{const a=await(await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent($('key').value.trim()),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('mail').value.trim(),password:$('pass').value,returnSecureToken:true})})).json();
+  if(!a.idToken)throw new Error('ورود ناموفق: '+(a.error&&a.error.message));
+  const r=await fetch(DB+'/grants/'+id+'/'+Date.now()+'.json?auth='+a.idToken,{method:'PUT',body:JSON.stringify({c,ak})});
+  if(!r.ok)throw new Error('دیتابیس رد کرد؛ Rules را بررسی کن.');
+  try{localStorage.k=$('key').value.trim();localStorage.m=$('mail').value.trim();}catch(e){}
+  $('coins').value='';$('ak').checked=false;m.textContent='✓ واریز شد';}
+ catch(e){m.textContent=e.message;}
+ $('go').disabled=false;};
+</script></html>
