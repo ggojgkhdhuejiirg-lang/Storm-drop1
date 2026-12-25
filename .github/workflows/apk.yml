@@ -30,8 +30,7 @@ jobs:
           fi
       - name: build
         run: |
-          mkdir -p app-src/app/src/main/java/ir/fggo/stormdrop app-src/app/src/main/res/drawable app-src/app/src/main/assets
-          cp storm-v7.html app-src/app/src/main/assets/game.html
+          mkdir -p app-src/app/src/main/java/ir/fggo/stormdrop app-src/app/src/main/res/drawable
           cd app-src
           cat > settings.gradle <<'E'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -70,7 +69,6 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.webkit.*;
-          import java.io.*;
           public class Main extends Activity {
             protected void onCreate(Bundle b) {
               super.onCreate(b);
@@ -81,12 +79,7 @@ jobs:
               w.setWebViewClient(new WebViewClient());
               w.setWebChromeClient(new WebChromeClient());
               setContentView(w);
-              try (InputStream in = getAssets().open("game.html")) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[65536];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                w.loadDataWithBaseURL("https://ggojgkhdhuejiirg-lang.github.io/Storm-drop1/", out.toString("UTF-8"), "text/html", "UTF-8", null);
-              } catch (IOException e) { throw new RuntimeException(e); }
+              w.loadUrl("https://ggojgkhdhuejiirg-lang.github.io/Storm-drop1/");
             }
           }
           E
