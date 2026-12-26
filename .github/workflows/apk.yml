@@ -34,7 +34,7 @@ jobs:
           cd app-src
           cat > settings.gradle <<'E'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral(); maven { url 'https://maven.myket.ir' } } }
           include ':app'
           E
           cat > app/build.gradle <<'E'
@@ -42,11 +42,15 @@ jobs:
           android {
             namespace 'ir.fggo.stormdrop'
             compileSdk 35
-            defaultConfig { applicationId 'ir.fggo.stormdrop'; minSdk 24; targetSdk 35; versionCode ${{ github.run_number }}; versionName '1.${{ github.run_number }}' }
+            defaultConfig { applicationId 'ir.fggo.stormdrop'; minSdk 24; targetSdk 35; versionCode ${{ github.run_number }}; versionName '1.${{ github.run_number }}'
+              manifestPlaceholders = [marketApplicationId: 'ir.mservices.market', marketBindAddress: 'ir.mservices.market.InAppBillingService.BIND', marketPermission: 'ir.mservices.market.BILLING'] }
+            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
             signingConfigs { r { storeFile file('/tmp/ks'); storePassword System.getenv('KS_PASS'); keyAlias 'app'; keyPassword System.getenv('KS_PASS') } }
             buildTypes { release { signingConfig signingConfigs.r } }
           }
+          dependencies { implementation 'ir.myket:billing:2.2' }
           E
+          echo 'android.useAndroidX=true' > gradle.properties
           cat > app/src/main/res/drawable/ic.xml <<'E'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
             <path android:fillColor="#3b1670" android:pathData="M0,0h108v108h-108z"/>
@@ -69,18 +73,58 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.webkit.*;
+          import java.util.*;
+          import ir.myket.billingclient.IabHelper;
+          import ir.myket.billingclient.util.Purchase;
           public class Main extends Activity {
+            static final String HOST = "ggojgkhdhuejiirg-lang.github.io";
+            static final List<String> SKUS = Arrays.asList("coin_500", "coin_1500", "coin_5000");
+            WebView w; IabHelper iab; boolean ok;
+            final Map<String, Purchase> owned = new HashMap<>();
+            void js(String code) { runOnUiThread(() -> w.evaluateJavascript(code, null)); }
+            void say(String m) { js("window.toast&&0;window.sdMsg&&sdMsg('" + m + "')"); }
+            void give(Purchase p) {
+              if (p == null || !SKUS.contains(p.getSku())) return;
+              owned.put(p.getSku(), p);
+              js("window.sdPurchased&&sdPurchased('" + p.getSku() + "','" + Integer.toHexString(p.getToken().hashCode()) + p.getToken().length() + "')");
+            }
+            void restore() {
+              if (!ok) return;
+              try { iab.queryInventoryAsync(true, SKUS, (r, inv) -> { if (r.isSuccess() && inv != null) for (String k : SKUS) give(inv.getPurchase(k)); }); } catch (Exception e) { }
+            }
+            public class Bridge {
+              @JavascriptInterface public void ready() { runOnUiThread(() -> restore()); }
+              @JavascriptInterface public void buy(String sku) {
+                runOnUiThread(() -> {
+                  if (!ok || !SKUS.contains(sku)) { say("nostore"); return; }
+                  try { iab.launchPurchaseFlow(Main.this, sku, (r, p) -> { if (r.isSuccess()) give(p); else say("fail"); }, UUID.randomUUID().toString()); }
+                  catch (Exception e) { say("fail"); }
+                });
+              }
+              @JavascriptInterface public void consume(String sku) {
+                runOnUiThread(() -> {
+                  Purchase p = owned.remove(sku);
+                  if (p != null) try { iab.consumeAsync(p, (x, r) -> { }); } catch (Exception e) { }
+                });
+              }
+            }
             protected void onCreate(Bundle b) {
               super.onCreate(b);
-              WebView w = new WebView(this);
+              w = new WebView(this);
               w.getSettings().setJavaScriptEnabled(true);
               w.getSettings().setDomStorageEnabled(true);
               w.getSettings().setMediaPlaybackRequiresUserGesture(false);
-              w.setWebViewClient(new WebViewClient());
+              w.addJavascriptInterface(new Bridge(), "Myket");
+              w.setWebViewClient(new WebViewClient() {
+                public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return r.isForMainFrame() && !HOST.equals(r.getUrl().getHost()); }
+              });
               w.setWebChromeClient(new WebChromeClient());
               setContentView(w);
-              w.loadUrl("https://ggojgkhdhuejiirg-lang.github.io/Storm-drop1/");
+              iab = new IabHelper(this, "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDYx0bPAqQ/eGxVIWNTyfeSwPNA3ou/4rluagWWJ4Z1p7KgDWvJtBvVeojcGEQhoQg+0VEL8Ve4Bp6je4bJnazInzPFwFyVqV9VMop/no34Fuqs6gNSqSzdWJA9WL2ZPMfKjnwyeBKRhh487WTBjrOhgLrwMvQfwz/efP26B5eQcQIDAQAB");
+              try { iab.startSetup(r -> { ok = r.isSuccess(); restore(); }); } catch (Exception e) { ok = false; }
+              w.loadUrl("https://" + HOST + "/Storm-drop1/");
             }
+            protected void onDestroy() { super.onDestroy(); if (iab != null) try { iab.dispose(); } catch (Exception e) { } }
           }
           E
           gradle assembleRelease
